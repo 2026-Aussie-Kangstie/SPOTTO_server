@@ -29,7 +29,7 @@ export class AuthService {
       { email: dto.email },
     ]);
     if (exists) {
-      throw new ConflictException('이미 사용 중인 아이디 또는 이메일입니다.');
+      throw new ConflictException('ID or email is already in use.');
     }
 
     const user = await this.users.save({
@@ -45,7 +45,7 @@ export class AuthService {
     const user = await this.users.findOneBy({ loginId: dto.id });
 
     if (!user || !(await compare(dto.password, user.password))) {
-      throw new UnauthorizedException('아이디 또는 비밀번호가 올바르지 않습니다.');
+      throw new UnauthorizedException('Invalid ID or password');
     }
 
     const accessToken = await this.jwt.signAsync({ sub: user.id });

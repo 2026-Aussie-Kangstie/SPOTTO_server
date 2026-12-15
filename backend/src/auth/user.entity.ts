@@ -13,4 +13,10 @@ export class User {
 
   @Column({ type: 'varchar' })
   password: string;
+
+  @Column({ type: 'varchar', nullable: true })
+  nickname: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  plate: string | null;
 }

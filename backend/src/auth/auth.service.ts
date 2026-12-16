@@ -1,9 +1,15 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { compare, hash } from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
+import { OAuth2Client } from 'google-auth-library';
 import { Repository } from 'typeorm';
+import { GoogleLoginDto } from './google-login.dto';
 import { LoginDto } from './login.dto';
 import { RefreshToken } from './refresh-token.entity';
 import { SignupDto } from './signup.dto';
@@ -11,6 +17,8 @@ import { User } from './user.entity';
 
 @Injectable()
 export class AuthService {
+  private readonly google = new OAuth2Client();
+
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(RefreshToken)
@@ -44,17 +52,55 @@ export class AuthService {
   async login(dto: LoginDto) {
     const user = await this.users.findOneBy({ loginId: dto.id });
 
-    if (!user || !(await compare(dto.password, user.password))) {
-      throw new UnauthorizedException('Invalid ID or password');
+    if (
+      !user ||
+      !user.password ||
+      !(await compare(dto.password, user.password))
+    ) {
+      throw new UnauthorizedException('Invalid ID or password.');
     }
 
+    return this.issueTokens(user);
+  }
+
+  async googleLogin(dto: GoogleLoginDto) {
+    const ticket = await this.google
+      .verifyIdToken({
+        idToken: dto.idToken,
+        audience: (process.env.GOOGLE_CLIENT_IDS ?? '').split(','),
+      })
+      .catch(() => {
+        throw new UnauthorizedException('Invalid Google token.');
+      });
+
+    const payload = ticket.getPayload();
+    if (!payload?.email || !payload.email_verified) {
+      throw new UnauthorizedException('Google email is not verified.');
+    }
+
+    let user = await this.users.findOneBy({ googleId: payload.sub });
+
+    if (!user) {
+      if (await this.users.existsBy({ email: payload.email })) {
+        throw new ConflictException('Email is already registered.');
+      }
+      user = await this.users.save({
+        googleId: payload.sub,
+        email: payload.email,
+      });
+    }
+
+    return this.issueTokens(user);
+  }
+
+  private async issueTokens(user: User) {
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     const refreshToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
 
     await this.refreshTokens.save({
       userId: user.id,
-      tokenHash: tokenHash,
+      tokenHash,
       expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
     });
 

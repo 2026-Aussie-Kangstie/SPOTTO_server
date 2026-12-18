@@ -22,4 +22,10 @@ export class User {
 
   @Column({ type: 'varchar', nullable: true })
   plate: string | null;
+
+  @Column({ name: 'region_code', type: 'varchar', nullable: true })
+  regionCode: string | null;
+
+  @Column({ type: 'text', array: true, nullable: true })
+  hobbies: string[] | null;
 }

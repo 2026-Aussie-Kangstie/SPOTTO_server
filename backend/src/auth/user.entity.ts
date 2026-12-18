@@ -28,4 +28,10 @@ export class User {
 
   @Column({ type: 'text', array: true, nullable: true })
   hobbies: string[] | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  state: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  location: string | null;
 }

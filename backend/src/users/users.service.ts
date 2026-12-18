@@ -17,12 +17,7 @@ export class UsersService {
 
     return {
       userId: Number(user.id),
-      plateNumber: user.plate,
-      region: user.regionCode,
-      nickname: user.nickname,
-      hobbies: user.hobbies ?? [],
-      friendCount: 0,
-      badges: [],
+      hasProfile: user.nickname !== null,
     };
   }
 }

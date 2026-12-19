@@ -1,5 +1,15 @@
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtAuthGuard } from './jwt-auth.guard';
 import { AuthService } from './auth.service';
 import { GoogleLoginDto } from './google-login.dto';
 import { LoginDto } from './login.dto';
@@ -38,6 +48,13 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Wrong ID or password' })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  logout(@Req() req: { userId: string }, @Body() dto: RefreshDto) {
+    return this.authService.logout(req.userId, dto.refreshToken);
   }
 
   @Post('google')

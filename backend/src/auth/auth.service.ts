@@ -113,7 +113,7 @@ export class AuthService {
     };
   }
 
-    async refresh(refreshToken: string) {
+  async refresh(refreshToken: string) {
     const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
     const saved = await this.refreshTokens.findOneBy({ tokenHash: tokenHash });
 
@@ -133,5 +133,11 @@ export class AuthService {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
     };
+  }
+
+  async logout(userId: string, refreshToken: string) {
+    const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
+    await this.refreshTokens.delete({ tokenHash: tokenHash, userId: userId });
+    return {};
   }
 }

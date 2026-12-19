@@ -47,3 +47,7 @@
 cp .env.example .env
 docker compose up -d --build
 ```
+
+## 데이터 출처
+
+- 도시 목록: Location data from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

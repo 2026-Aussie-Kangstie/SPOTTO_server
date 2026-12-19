@@ -202,4 +202,12 @@ CREATE TABLE user_badges (
     PRIMARY KEY (user_id, badge_id)
 );
 
+CREATE TABLE cities (
+  id         integer PRIMARY KEY,
+  name       varchar(200) NOT NULL,
+  state      varchar(3) NOT NULL,
+  population integer NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_cities_state ON cities (state);
+
 COMMIT;

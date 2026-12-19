@@ -115,24 +115,19 @@ export class AuthService {
 
   async refresh(refreshToken: string) {
     const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
-    const saved = await this.refreshTokens.findOneBy({ tokenHash: tokenHash });
+    const saved = await this.refreshTokens.findOneBy({ tokenHash });
 
     if (!saved || saved.expiresAt < new Date()) {
       throw new UnauthorizedException('Invalid or expired refresh token.');
     }
-
-    await this.refreshTokens.delete({ id: saved.id });
 
     const user = await this.users.findOneBy({ id: saved.userId });
     if (!user) {
       throw new UnauthorizedException('Invalid or expired refresh token.');
     }
 
-    const tokens = await this.issueTokens(user);
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    };
+    const accessToken = await this.jwt.signAsync({ sub: user.id });
+    return { accessToken };
   }
 
   async logout(userId: string, refreshToken: string) {

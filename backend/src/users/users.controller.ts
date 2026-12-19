@@ -18,4 +18,10 @@ export class UsersController {
   saveProfile(@Req() req: { userId: string }, @Body() dto: ProfileDto) {
     return this.usersService.saveProfile(req.userId, dto);
   }
+
+  @Post('me/plate')
+  @UseGuards(JwtAuthGuard)
+  issuePlate(@Req() req: { userId: string }) {
+    return this.usersService.issuePlate(req.userId);
+  }
 }

@@ -1,8 +1,9 @@
+import * as bcrypt from 'bcryptjs';
 import {
   ConflictException,
   Injectable,
   UnauthorizedException,
-  BadRequestException
+  BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -17,6 +18,8 @@ import { SignupDto } from './signup.dto';
 import { User } from './user.entity';
 import { PasswordReset } from './password-reset.entity';
 import { MailService } from './mail.service';
+
+
 
 @Injectable()
 export class AuthService {
@@ -165,7 +168,7 @@ export class AuthService {
     return {};
   }
 
-  async verifyResetCode(email: string, code: string) {
+  private async checkResetCode(email: string, code: string) {
     const fail = () => new BadRequestException('Invalid or expired code.');
 
     const user = await this.users.findOneBy({ email: email });
@@ -180,6 +183,23 @@ export class AuthService {
       await this.passwordResets.increment({ userId: user.id }, 'attempts', 1);
       throw fail();
     }
+
+    return user;
+  }
+
+  async verifyResetCode(email: string, code: string) {
+    await this.checkResetCode(email, code);
+    return {};
+  }
+
+  async resetPassword(email: string, code: string, newPassword: string) {
+    const user = await this.checkResetCode(email, code);
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await this.users.update({ id: user.id }, { password: hash });
+
+    await this.refreshTokens.delete({ userId: user.id });
+    await this.passwordResets.delete({ userId: user.id });
 
     return {};
   }

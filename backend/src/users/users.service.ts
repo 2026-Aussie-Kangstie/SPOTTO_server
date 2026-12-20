@@ -1,3 +1,4 @@
+import * as bcrypt from 'bcryptjs';
 import {
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import { Repository, IsNull } from 'typeorm';
 import { User } from '../auth/user.entity';
 import { ProfileDto } from './profile.dto';
 import { randomInt } from 'crypto';
+import { RefreshToken } from '../auth/refresh-token.entity';
 
 const PLATE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -26,6 +28,9 @@ function makePlate(): string {
 export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+
+    @InjectRepository(RefreshToken)
+    private readonly refreshTokens: Repository<RefreshToken>,
   ) {}
 
   async getMe(userId: string) {
@@ -76,7 +81,7 @@ export class UsersService {
       try {
         const result = await this.users.update(
           { id: userId, plate: IsNull() },
-          { plate: plate},
+          { plate: plate },
         );
         if (result.affected === 0) {
           throw new ConflictException('Plate already issued.');
@@ -90,5 +95,35 @@ export class UsersService {
     throw new InternalServerErrorException(
       'Failed to issue a plate. Try again.',
     );
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const user = await this.users.findOneBy({ id: userId });
+    if (!user) throw new NotFoundException('User not found.');
+
+    if (user.password === null) {
+      throw new BadRequestException('This account does not use a password.');
+    }
+
+    const matches = await bcrypt.compare(currentPassword, user.password);
+    if (!matches)
+      throw new BadRequestException('Current password is incorrect.');
+
+    const same = await bcrypt.compare(newPassword, user.password);
+    if (same) {
+      throw new BadRequestException(
+        'New password must be different from the current password.',
+      );
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await this.users.update({ id: user.id }, { password: hash });
+    await this.refreshTokens.delete({ userId: user.id });
+
+    return {};
   }
 }

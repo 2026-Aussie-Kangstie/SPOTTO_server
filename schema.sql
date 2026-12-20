@@ -210,4 +210,14 @@ CREATE TABLE cities (
 );
 CREATE INDEX idx_cities_state ON cities (state);
 
+CREATE TABLE password_resets (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  varchar(64) NOT NULL,
+  expires_at timestamptz NOT NULL,
+  attempts   smallint NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX uq_password_resets_user ON password_resets (user_id);
+
 COMMIT;

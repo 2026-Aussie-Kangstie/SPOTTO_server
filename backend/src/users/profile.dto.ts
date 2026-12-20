@@ -1,7 +1,7 @@
 import { IsIn, IsNotEmpty, IsString, Length, MaxLength } from 'class-validator';
 
 export const HOBBY_CODES = [
-  'PHOTO',
+  'SPORT',
   'FOOD',
   'SHOPPING',
   'CULTURE',

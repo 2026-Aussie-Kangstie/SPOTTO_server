@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Post,
+  Patch,
   Query,
   Req,
   UseGuards,
@@ -17,6 +18,7 @@ import { SignupDto } from './signup.dto';
 import { RefreshDto } from './refresh.dto';
 import { SendCodeDto } from './send-code.dto';
 import { VerifyCodeDto } from './verify-code.dto';
+import { ResetPasswordDto } from './reset-password.dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -91,5 +93,11 @@ export class AuthController {
   @HttpCode(200)
   verifyCode(@Body() dto: VerifyCodeDto) {
     return this.authService.verifyResetCode(dto.email, dto.code);
+  }
+
+  @Patch('password')
+  @HttpCode(200)
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto.email, dto.code, dto.newPassword);
   }
 }

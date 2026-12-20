@@ -1,0 +1,16 @@
+INSERT INTO places (name, address, lat, lng) VALUES
+('Hyde Park', 'Elizabeth St, Sydney NSW', -33.8731, 151.2111),
+('Centennial Park', 'Grand Dr, Centennial Park NSW', -33.8967, 151.2327),
+('Bondi Beach', 'Campbell Pde, Bondi Beach NSW', -33.8915, 151.2767),
+('Bronte Beach', 'Bronte Rd, Bronte NSW', -33.9047, 151.2677),
+('Coogee Beach', 'Arden St, Coogee NSW', -33.9206, 151.2585),
+('Manly Beach', 'The Corso, Manly NSW', -33.7969, 151.2878),
+('Darling Harbour', 'Darling Harbour, Sydney NSW', -33.8731, 151.1985),
+('Barangaroo Reserve', 'Barangaroo NSW', -33.8582, 151.2002),
+('Circular Quay', 'Circular Quay, Sydney NSW', -33.8614, 151.2108),
+('Royal Botanic Garden Sydney', 'Mrs Macquaries Rd, Sydney NSW', -33.8642, 151.2166),
+('Moore Park', 'Moore Park NSW', -33.8930, 151.2200),
+('Observatory Hill Park', 'Observatory Hill, Millers Point NSW', -33.8590, 151.2040),
+('Victoria Park', 'Broadway, Camperdown NSW', -33.8890, 151.1860),
+('Parramatta Park', 'Parramatta NSW', -33.8100, 151.0050),
+('Sydney Olympic Park', 'Olympic Blvd, Sydney Olympic Park NSW', -33.8480, 151.0690);

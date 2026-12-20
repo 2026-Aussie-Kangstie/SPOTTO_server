@@ -13,6 +13,7 @@ import { PasswordReset } from './password-reset.entity';
   imports: [
     TypeOrmModule.forFeature([User, RefreshToken, PasswordReset]),
     JwtModule.register({
+      global: true,
       secret: process.env.JWT_SECRET,
       signOptions: { expiresIn: '1h' },
     }),

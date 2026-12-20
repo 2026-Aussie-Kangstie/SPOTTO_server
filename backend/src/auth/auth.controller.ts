@@ -15,6 +15,7 @@ import { GoogleLoginDto } from './google-login.dto';
 import { LoginDto } from './login.dto';
 import { SignupDto } from './signup.dto';
 import { RefreshDto } from './refresh.dto';
+import { SendCodeDto } from './send-code.dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -77,5 +78,11 @@ export class AuthController {
   @HttpCode(200)
   refresh(@Body() dto: RefreshDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  @Post('email/send')
+  @HttpCode(200)
+  sendCode(@Body() dto: SendCodeDto) {
+    return this.authService.sendResetCode(dto.email);
   }
 }

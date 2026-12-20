@@ -6,7 +6,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { compare, hash } from 'bcryptjs';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomInt } from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { Repository } from 'typeorm';
 import { GoogleLoginDto } from './google-login.dto';
@@ -14,6 +14,8 @@ import { LoginDto } from './login.dto';
 import { RefreshToken } from './refresh-token.entity';
 import { SignupDto } from './signup.dto';
 import { User } from './user.entity';
+import { PasswordReset } from './password-reset.entity';
+import { MailService } from './mail.service';
 
 @Injectable()
 export class AuthService {
@@ -24,6 +26,9 @@ export class AuthService {
     @InjectRepository(RefreshToken)
     private readonly refreshTokens: Repository<RefreshToken>,
     private readonly jwt: JwtService,
+    @InjectRepository(PasswordReset)
+    private readonly passwordResets: Repository<PasswordReset>,
+    private readonly mail: MailService,
   ) {}
 
   async checkId(id: string) {
@@ -133,6 +138,29 @@ export class AuthService {
   async logout(userId: string, refreshToken: string) {
     const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
     await this.refreshTokens.delete({ tokenHash: tokenHash, userId: userId });
+    return {};
+  }
+
+  async sendResetCode(email: string) {
+    const user = await this.users.findOneBy({ email: email });
+    // 가입 안 된 이메일, 구글 가입 계정(비밀번호 없음)은 메일 없이 200만 준다
+    if (!user || user.password === null) {
+      return {};
+    }
+
+    const code = String(randomInt(1000000)).padStart(6, '0');
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await this.passwordResets.delete({ userId: user.id });
+    await this.passwordResets.save({
+      userId: user.id,
+      codeHash,
+      expiresAt,
+      attempts: 0,
+    });
+
+    await this.mail.sendVerificationCode(email, code);
     return {};
   }
 }

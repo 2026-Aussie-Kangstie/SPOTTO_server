@@ -16,6 +16,7 @@ import { LoginDto } from './login.dto';
 import { SignupDto } from './signup.dto';
 import { RefreshDto } from './refresh.dto';
 import { SendCodeDto } from './send-code.dto';
+import { VerifyCodeDto } from './verify-code.dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -84,5 +85,11 @@ export class AuthController {
   @HttpCode(200)
   sendCode(@Body() dto: SendCodeDto) {
     return this.authService.sendResetCode(dto.email);
+  }
+
+  @Post('email/verify')
+  @HttpCode(200)
+  verifyCode(@Body() dto: VerifyCodeDto) {
+    return this.authService.verifyResetCode(dto.email, dto.code);
   }
 }

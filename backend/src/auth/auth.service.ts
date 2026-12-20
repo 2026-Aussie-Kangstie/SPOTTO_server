@@ -2,6 +2,7 @@ import {
   ConflictException,
   Injectable,
   UnauthorizedException,
+  BadRequestException
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -161,6 +162,25 @@ export class AuthService {
     });
 
     await this.mail.sendVerificationCode(email, code);
+    return {};
+  }
+
+  async verifyResetCode(email: string, code: string) {
+    const fail = () => new BadRequestException('Invalid or expired code.');
+
+    const user = await this.users.findOneBy({ email: email });
+    if (!user || user.password === null) throw fail();
+
+    const saved = await this.passwordResets.findOneBy({ userId: user.id });
+    if (!saved || saved.expiresAt < new Date()) throw fail();
+    if (saved.attempts >= 5) throw fail();
+
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    if (codeHash !== saved.codeHash) {
+      await this.passwordResets.increment({ userId: user.id }, 'attempts', 1);
+      throw fail();
+    }
+
     return {};
   }
 }

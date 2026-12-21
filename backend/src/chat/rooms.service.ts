@@ -1,0 +1,220 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { ListMessagesDto } from './list-messages.dto';
+import { SendMessageDto } from './send-message.dto';
+
+const ROOMS_SQL = `
+SELECT c.id, c.type,
+       CASE WHEN c.type = 'DIRECT'
+            THEN (SELECT u.nickname FROM chat_members m3
+                  JOIN users u ON u.id = m3.user_id
+                  WHERE m3.room_id = c.id AND m3.user_id <> $1::bigint LIMIT 1)
+            ELSE COALESCE(s.title, p.name)
+       END AS name,
+       (SELECT count(*) FROM chat_members m2
+        WHERE m2.room_id = c.id AND m2.left_at IS NULL)::int AS member_count,
+       lm.content AS last_content, lm.type AS last_type, lm.created_at AS last_at,
+       (SELECT count(*) FROM messages x
+        WHERE x.room_id = c.id
+          AND x.id > COALESCE(m.last_read_message_id, 0)
+          AND x.sender_id IS DISTINCT FROM $1::bigint)::int AS unread
+FROM chat_members m
+JOIN chat_rooms c ON c.id = m.room_id
+LEFT JOIN spots s ON s.id = c.spot_id
+LEFT JOIN places p ON p.id = s.place_id
+LEFT JOIN LATERAL (
+  SELECT content, type, created_at FROM messages
+  WHERE room_id = c.id ORDER BY id DESC LIMIT 1
+) lm ON true
+WHERE m.user_id = $1::bigint AND m.left_at IS NULL
+ORDER BY COALESCE(lm.created_at, c.created_at) DESC
+`;
+
+const ROOM_SQL = `
+SELECT c.id,
+       CASE WHEN c.type = 'DIRECT'
+            THEN (SELECT u.nickname FROM chat_members m3
+                  JOIN users u ON u.id = m3.user_id
+                  WHERE m3.room_id = c.id AND m3.user_id <> $2::bigint LIMIT 1)
+            ELSE COALESCE(s.title, p.name)
+       END AS name,
+       m.muted
+FROM chat_members m
+JOIN chat_rooms c ON c.id = m.room_id
+LEFT JOIN spots s ON s.id = c.spot_id
+LEFT JOIN places p ON p.id = s.place_id
+WHERE c.id = $1::bigint AND m.user_id = $2::bigint AND m.left_at IS NULL
+`;
+
+const MEMBERS_SQL = `
+SELECT u.id, u.plate, u.nickname
+FROM chat_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.room_id = $1::bigint AND m.left_at IS NULL
+ORDER BY m.joined_at
+`;
+
+const APPOINTMENT_SQL = `
+SELECT mt.id, mt.scheduled_at, mt.category, s.ends_at,
+       p.name AS place_name, p.lat, p.lng,
+       ((mt.scheduled_at AT TIME ZONE 'Australia/Melbourne')::date
+        = (now() AT TIME ZONE 'Australia/Melbourne')::date) AS can_verify
+FROM meetups mt
+JOIN places p ON p.id = mt.place_id
+LEFT JOIN spots s ON s.id = mt.spot_id
+WHERE mt.room_id = $1::bigint
+ORDER BY mt.id DESC
+LIMIT 1
+`;
+
+@Injectable()
+export class RoomsService {
+  constructor(private readonly dataSource: DataSource) {}
+
+  async list(userId: string) {
+    const rows: {
+      id: string;
+      name: string | null;
+      member_count: number;
+      last_content: string | null;
+      last_type: string | null;
+      last_at: Date | null;
+      unread: number;
+    }[] = await this.dataSource.query(ROOMS_SQL, [userId]);
+
+    return {
+      rooms: rows.map((r) => ({
+        roomId: Number(r.id),
+        name: r.name,
+        memberCount: r.member_count,
+        lastMessage: r.last_type === 'IMAGE' ? 'Photo' : r.last_content,
+        lastMessageAt: r.last_at,
+        unreadCount: r.unread,
+      })),
+    };
+  }
+
+  async detail(userId: string, roomId: number) {
+    const rooms: { id: string; name: string | null; muted: boolean }[] =
+      await this.dataSource.query(ROOM_SQL, [roomId, userId]);
+    const room = rooms[0];
+    if (!room) throw new NotFoundException('Room not found.');
+
+    const members: {
+      id: string;
+      plate: string | null;
+      nickname: string | null;
+    }[] = await this.dataSource.query(MEMBERS_SQL, [roomId]);
+
+    const apps: {
+      id: string;
+      scheduled_at: Date;
+      category: string;
+      ends_at: Date | null;
+      place_name: string;
+      lat: number;
+      lng: number;
+      can_verify: boolean;
+    }[] = await this.dataSource.query(APPOINTMENT_SQL, [roomId]);
+    const a = apps[0];
+
+    return {
+      roomId: Number(room.id),
+      name: room.name,
+      members: members.map((u) => ({
+        userId: Number(u.id),
+        plateNumber: u.plate,
+        nickname: u.nickname,
+      })),
+      appointment: a
+        ? {
+            appointmentId: Number(a.id),
+            startsAt: a.scheduled_at,
+            endsAt: a.ends_at,
+            place: { name: a.place_name, lat: a.lat, lng: a.lng },
+            category: a.category,
+            canVerify: a.can_verify,
+          }
+        : null,
+      muted: room.muted,
+    };
+  }
+
+  async messages(userId: string, roomId: number, dto: ListMessagesDto) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    const limit = Math.min(Math.max(Number(dto.limit ?? 30), 1), 100);
+    const cursor = dto.cursor ?? null;
+
+    const rows: {
+      id: string;
+      sender_id: string | null;
+      type: string;
+      content: string | null;
+      image_url: string | null;
+      created_at: Date;
+    }[] = await this.dataSource.query(
+      `SELECT id, sender_id, type, content, image_url, created_at
+       FROM messages
+       WHERE room_id = $1::bigint AND ($2::bigint IS NULL OR id < $2::bigint)
+       ORDER BY id DESC
+       LIMIT $3::int`,
+      [roomId, cursor, limit + 1],
+    );
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+
+    // 첫 페이지를 불러오면 이 방을 읽음 처리한다
+    if (cursor === null && page.length > 0) {
+      await this.dataSource.query(
+        `UPDATE chat_members
+         SET last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), $3::bigint)
+         WHERE room_id = $1::bigint AND user_id = $2::bigint`,
+        [roomId, userId, page[0].id],
+      );
+    }
+
+    return {
+      messages: page.map((r) => ({
+        messageId: Number(r.id),
+        senderId: r.sender_id === null ? null : Number(r.sender_id),
+        type: r.type,
+        content: r.type === 'IMAGE' ? r.image_url : r.content,
+        sentAt: r.created_at,
+      })),
+      nextCursor: hasMore ? Number(page[page.length - 1].id) : null,
+    };
+  }
+
+  async send(userId: string, roomId: number, dto: SendMessageDto) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    const isImage = dto.type === 'IMAGE';
+    const rows: { id: string; created_at: Date }[] =
+      await this.dataSource.query(
+        `INSERT INTO messages (room_id, sender_id, type, content, image_url)
+       VALUES ($1::bigint, $2::bigint, $3, $4, $5)
+       RETURNING id, created_at`,
+        [
+          roomId,
+          userId,
+          dto.type,
+          isImage ? null : dto.content,
+          isImage ? dto.content : null,
+        ],
+      );
+
+    return { messageId: Number(rows[0].id), sentAt: rows[0].created_at };
+  }
+}

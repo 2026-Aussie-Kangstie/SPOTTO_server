@@ -13,7 +13,7 @@ import { ListSpotsDto } from './list-spots.dto';
 import { Spot } from './spot.entity';
 
 const NEARBY_SQL = `
-SELECT s.id, s.host_id, s.category, s.starts_at, s.max_people, s.description, s.auto_accept,
+SELECT s.id, s.host_id, s.category, s.starts_at, s.ends_at, s.title, s.max_people, s.description, s.auto_accept,
        u.plate, p.name AS place_name, p.lat, p.lng,
        1 + (SELECT count(*) FROM spot_requests r
             WHERE r.spot_id = s.id AND r.status = 'ACCEPTED') AS member_count,
@@ -42,7 +42,7 @@ LIMIT 200
 `;
 
 const DETAIL_SQL = `
-SELECT s.id, s.category, s.starts_at, s.max_people, s.description, s.auto_accept, s.status,
+SELECT s.id, s.category, s.starts_at, s.ends_at, s.title, s.max_people, s.description, s.auto_accept, s.status,
        s.host_id, u.plate AS host_plate,
        p.name AS place_name, p.lat, p.lng,
        1 + (SELECT count(*) FROM spot_requests r
@@ -111,6 +111,8 @@ export class SpotsService {
       host_id: string;
       category: string;
       starts_at: Date;
+      ends_at: Date | null;
+      title: string | null;
       max_people: number;
       description: string | null;
       auto_accept: boolean;
@@ -137,6 +139,8 @@ export class SpotsService {
         isMine: String(r.host_id) === String(userId),
         placeName: r.place_name,
         startsAt: r.starts_at,
+        endsAt: r.ends_at,
+        title: r.title,
         memberCount: Number(r.member_count),
         maxMembers: r.max_people,
         description: r.description,
@@ -153,6 +157,8 @@ export class SpotsService {
       id: string;
       category: string;
       starts_at: Date;
+      ends_at: Date | null;
+      title: string | null;
       max_people: number;
       description: string | null;
       auto_accept: boolean;
@@ -179,6 +185,8 @@ export class SpotsService {
       category: r.category,
       place: { name: r.place_name, lat: r.lat, lng: r.lng },
       startsAt: r.starts_at,
+      endsAt: r.ends_at,
+      title: r.title,
       memberCount: Number(r.member_count),
       maxMembers: r.max_people,
       description: r.description,
@@ -203,6 +211,11 @@ export class SpotsService {
       throw new BadRequestException('Start time must be in the future.');
     }
 
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt.getTime() <= startsAt.getTime()) {
+      throw new BadRequestException('End time must be after start time.');
+    }
+
     const place = await this.places.findOneBy({ id: String(dto.placeId) });
     if (!place) throw new NotFoundException('Place not found.');
 
@@ -216,6 +229,8 @@ export class SpotsService {
           category: dto.category,
           placeId: place.id,
           startsAt,
+          endsAt,
+          title: dto.title,
           maxPeople: dto.maxMembers,
           description: dto.description ?? null,
           autoAccept: dto.autoAccept ?? false,

@@ -52,6 +52,8 @@ CREATE TABLE spots (
     category     varchar(20) NOT NULL,
     place_id     bigint NOT NULL REFERENCES places(id),
     starts_at    timestamptz NOT NULL,
+    ends_at      timestamptz,
+    title        varchar(50),
     max_people   smallint NOT NULL CHECK (max_people >= 2),
     min_age      smallint,
     max_age      smallint,

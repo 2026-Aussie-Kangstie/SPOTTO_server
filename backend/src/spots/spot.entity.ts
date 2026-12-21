@@ -17,6 +17,12 @@ export class Spot {
   @Column({ name: 'starts_at', type: 'timestamptz' })
   startsAt: Date;
 
+  @Column({ name: 'ends_at', type: 'timestamptz', nullable: true })
+  endsAt: Date | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  title: string | null;
+
   @Column({ name: 'max_people', type: 'smallint' })
   maxPeople: number;
 

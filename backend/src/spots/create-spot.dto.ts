@@ -1,5 +1,14 @@
 import {
-  IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min,
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsNotEmpty,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
 } from 'class-validator';
 import { HOBBY_CODES } from '../users/profile.dto';
 
@@ -13,6 +22,14 @@ export class CreateSpotDto {
 
   @IsDateString()
   startsAt: string;
+
+  @IsDateString()
+  endsAt: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  title: string;
 
   @IsInt()
   @Min(2)

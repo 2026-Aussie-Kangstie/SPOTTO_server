@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ListMessagesDto } from './list-messages.dto';
+import { SendMessageDto } from './send-message.dto';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -139,7 +140,7 @@ export class RoomsService {
     };
   }
 
-    async messages(userId: string, roomId: number, dto: ListMessagesDto) {
+  async messages(userId: string, roomId: number, dto: ListMessagesDto) {
     const member: unknown[] = await this.dataSource.query(
       `SELECT 1 FROM chat_members
        WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
@@ -189,5 +190,31 @@ export class RoomsService {
       })),
       nextCursor: hasMore ? Number(page[page.length - 1].id) : null,
     };
+  }
+
+  async send(userId: string, roomId: number, dto: SendMessageDto) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    const isImage = dto.type === 'IMAGE';
+    const rows: { id: string; created_at: Date }[] =
+      await this.dataSource.query(
+        `INSERT INTO messages (room_id, sender_id, type, content, image_url)
+       VALUES ($1::bigint, $2::bigint, $3, $4, $5)
+       RETURNING id, created_at`,
+        [
+          roomId,
+          userId,
+          dto.type,
+          isImage ? null : dto.content,
+          isImage ? dto.content : null,
+        ],
+      );
+
+    return { messageId: Number(rows[0].id), sentAt: rows[0].created_at };
   }
 }

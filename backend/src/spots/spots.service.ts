@@ -1,6 +1,14 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Place } from '../places/place.entity';
+import { User } from '../auth/user.entity';
+import { CreateSpotDto } from './create-spot.dto';
 import { ListSpotsDto } from './list-spots.dto';
 import { Spot } from './spot.entity';
 
@@ -30,6 +38,8 @@ LIMIT 200
 export class SpotsService {
   constructor(
     @InjectRepository(Spot) private readonly spots: Repository<Spot>,
+    @InjectRepository(Place) private readonly places: Repository<Place>,
+    @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
   // 약속 시간이 지난 스팟은 CLOSED로 바꾼다 (주최자가 새 스팟을 만들 수 있게)
@@ -49,7 +59,9 @@ export class SpotsService {
       throw new BadRequestException('Invalid coordinates.');
     }
     if (radius < 100 || radius > 20000) {
-      throw new BadRequestException('Radius must be between 100 and 20000 meters.');
+      throw new BadRequestException(
+        'Radius must be between 100 and 20000 meters.',
+      );
     }
 
     await this.closeExpired();
@@ -87,5 +99,46 @@ export class SpotsService {
         isMine: String(r.host_id) === String(userId),
       })),
     };
+  }
+
+  async create(userId: string, dto: CreateSpotDto) {
+    const user = await this.users.findOneBy({ id: userId });
+    if (!user) throw new NotFoundException('User not found.');
+    if (user.plate === null) {
+      throw new BadRequestException(
+        'Plate is required before creating a spot.',
+      );
+    }
+
+    const startsAt = new Date(dto.startsAt);
+    if (startsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Start time must be in the future.');
+    }
+
+    const place = await this.places.findOneBy({ id: String(dto.placeId) });
+    if (!place) throw new NotFoundException('Place not found.');
+
+    // 시간이 지난 내 스팟이 남아 있으면 먼저 닫아 준다
+    await this.closeExpired();
+
+    try {
+      const spot = await this.spots.save(
+        this.spots.create({
+          hostId: user.id,
+          category: dto.category,
+          placeId: place.id,
+          startsAt,
+          maxPeople: dto.maxMembers,
+          description: dto.description ?? null,
+          autoAccept: dto.autoAccept ?? false,
+        }),
+      );
+      return { spotId: Number(spot.id) };
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') {
+        throw new ConflictException('You already have an active spot.');
+      }
+      throw e;
+    }
   }
 }

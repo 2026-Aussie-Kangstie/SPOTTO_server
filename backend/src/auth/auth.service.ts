@@ -19,8 +19,6 @@ import { User } from './user.entity';
 import { PasswordReset } from './password-reset.entity';
 import { MailService } from './mail.service';
 
-
-
 @Injectable()
 export class AuthService {
   private readonly google = new OAuth2Client();
@@ -55,7 +53,7 @@ export class AuthService {
       password: await hash(dto.password, 10),
     });
 
-    return { userId: Number(user.id) };
+    return this.issueTokens(user);
   }
 
   async login(dto: LoginDto) {

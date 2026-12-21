@@ -2,11 +2,13 @@ import { IsIn, IsNumberString, IsOptional } from 'class-validator';
 import { HOBBY_CODES } from '../users/profile.dto';
 
 export class ListSpotsDto {
+  @IsOptional()
   @IsNumberString()
-  lat: string;
+  lat?: string;
 
+  @IsOptional()
   @IsNumberString()
-  lng: string;
+  lng?: string;
 
   @IsOptional()
   @IsNumberString()

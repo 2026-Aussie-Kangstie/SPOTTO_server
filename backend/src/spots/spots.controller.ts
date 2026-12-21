@@ -1,11 +1,13 @@
 import {
+  Body,
   Controller,
   Get,
+  Param,
+  ParseIntPipe,
+  Post,
   Query,
   Req,
   UseGuards,
-  Body,
-  Post,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ListSpotsDto } from './list-spots.dto';
@@ -26,5 +28,14 @@ export class SpotsController {
   @UseGuards(JwtAuthGuard)
   create(@Req() req: { userId: string }, @Body() dto: CreateSpotDto) {
     return this.spotsService.create(req.userId, dto);
+  }
+
+  @Get(':spotId')
+  @UseGuards(JwtAuthGuard)
+  detail(
+    @Req() req: { userId: string },
+    @Param('spotId', ParseIntPipe) spotId: number,
+  ) {
+    return this.spotsService.findOne(req.userId, spotId);
   }
 }

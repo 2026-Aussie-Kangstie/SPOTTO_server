@@ -44,7 +44,7 @@ LIMIT 200
 
 const DETAIL_SQL = `
 SELECT s.id, s.category, s.starts_at, s.ends_at, s.title, s.max_people, s.description, s.auto_accept, s.status,
-       s.host_id, u.plate AS host_plate,
+       s.host_id, u.plate AS host_plate, u.nickname AS host_nickname,
        p.name AS place_name, p.lat, p.lng,
        1 + (SELECT count(*) FROM spot_requests r
             WHERE r.spot_id = s.id AND r.status = 'ACCEPTED') AS member_count,
@@ -166,6 +166,7 @@ export class SpotsService {
       status: string;
       host_id: string;
       host_plate: string | null;
+      host_nickname: string | null;
       place_name: string;
       lat: number;
       lng: number;
@@ -182,7 +183,11 @@ export class SpotsService {
 
     return {
       spotId: Number(r.id),
-      host: { userId: Number(r.host_id), plateNumber: r.host_plate },
+      host: {
+        userId: Number(r.host_id),
+        plateNumber: r.host_plate,
+        nickname: r.host_nickname,
+      },
       category: r.category,
       place: { name: r.place_name, lat: r.lat, lng: r.lng },
       startsAt: r.starts_at,

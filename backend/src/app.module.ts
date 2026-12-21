@@ -7,6 +7,7 @@ import { UsersModule } from './users/users.module';
 import { LocationsModule } from './locations/locations.module';
 import { PlacesModule } from './places/places.module';
 import { SpotsModule } from './spots/spots.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { SpotsModule } from './spots/spots.module';
     LocationsModule,
     PlacesModule,
     SpotsModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [AppService],

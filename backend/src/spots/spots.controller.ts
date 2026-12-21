@@ -38,4 +38,13 @@ export class SpotsController {
   ) {
     return this.spotsService.findOne(req.userId, spotId);
   }
+
+  @Post(':spotId/requests')
+  @UseGuards(JwtAuthGuard)
+  request(
+    @Req() req: { userId: string },
+    @Param('spotId', ParseIntPipe) spotId: number,
+  ) {
+    return this.spotsService.request(req.userId, spotId);
+  }
 }

@@ -13,17 +13,24 @@ import { ListSpotsDto } from './list-spots.dto';
 import { Spot } from './spot.entity';
 
 const NEARBY_SQL = `
-SELECT s.id, s.host_id, s.category, u.plate, p.lat, p.lng
+SELECT s.id, s.host_id, s.category, s.starts_at, s.max_people, s.description, s.auto_accept,
+       u.plate, p.name AS place_name, p.lat, p.lng,
+       1 + (SELECT count(*) FROM spot_requests r
+            WHERE r.spot_id = s.id AND r.status = 'ACCEPTED') AS member_count,
+       (SELECT r.status FROM spot_requests r
+        WHERE r.spot_id = s.id AND r.user_id = $9::bigint) AS my_request_status
 FROM spots s
 JOIN places p ON p.id = s.place_id
 JOIN users u ON u.id = s.host_id
 WHERE s.status = 'OPEN'
   AND s.starts_at > now()
-  AND p.lat BETWEEN $1::float8 AND $2::float8
-  AND p.lng BETWEEN $3::float8 AND $4::float8
-  AND (6371000 * acos(LEAST(1, GREATEST(-1,
-        cos(radians($5::float8)) * cos(radians(p.lat)) * cos(radians(p.lng) - radians($6::float8))
-        + sin(radians($5::float8)) * sin(radians(p.lat)))))) <= $7::float8
+  AND ($5::float8 IS NULL OR (
+        p.lat BETWEEN $1::float8 AND $2::float8
+    AND p.lng BETWEEN $3::float8 AND $4::float8
+    AND (6371000 * acos(LEAST(1, GREATEST(-1,
+          cos(radians($5::float8)) * cos(radians(p.lat)) * cos(radians(p.lng) - radians($6::float8))
+          + sin(radians($5::float8)) * sin(radians(p.lat)))))) <= $7::float8
+  ))
   AND ($8::varchar IS NULL OR s.category = $8::varchar)
   AND NOT EXISTS (
     SELECT 1 FROM blocks b
@@ -32,6 +39,27 @@ WHERE s.status = 'OPEN'
   )
 ORDER BY s.starts_at
 LIMIT 200
+`;
+
+const DETAIL_SQL = `
+SELECT s.id, s.category, s.starts_at, s.max_people, s.description, s.auto_accept, s.status,
+       s.host_id, u.plate AS host_plate,
+       p.name AS place_name, p.lat, p.lng,
+       1 + (SELECT count(*) FROM spot_requests r
+            WHERE r.spot_id = s.id AND r.status = 'ACCEPTED') AS member_count,
+       (SELECT r.status FROM spot_requests r
+        WHERE r.spot_id = s.id AND r.user_id = $2::bigint) AS my_request_status,
+       (SELECT c.id FROM chat_rooms c
+        WHERE c.spot_id = s.id AND c.type = 'GROUP' LIMIT 1) AS room_id
+FROM spots s
+JOIN places p ON p.id = s.place_id
+JOIN users u ON u.id = s.host_id
+WHERE s.id = $1::bigint
+  AND NOT EXISTS (
+    SELECT 1 FROM blocks b
+    WHERE (b.blocker_id = $2::bigint AND b.blocked_id = s.host_id)
+       OR (b.blocker_id = s.host_id AND b.blocked_id = $2::bigint)
+  )
 `;
 
 @Injectable()
@@ -51,39 +79,49 @@ export class SpotsService {
   }
 
   async findNearby(userId: string, dto: ListSpotsDto) {
-    const lat = Number(dto.lat);
-    const lng = Number(dto.lng);
-    const radius = dto.radius ? Number(dto.radius) : 3000;
-
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      throw new BadRequestException('Invalid coordinates.');
+    if ((dto.lat === undefined) !== (dto.lng === undefined)) {
+      throw new BadRequestException('lat and lng must be provided together.');
     }
+
+    const radius = dto.radius ? Number(dto.radius) : 3000;
     if (radius < 100 || radius > 20000) {
       throw new BadRequestException(
         'Radius must be between 100 and 20000 meters.',
       );
     }
 
-    await this.closeExpired();
+    // 위치를 안 보내면 null → SQL에서 거리 조건을 건너뛴다
+    let geo: (number | null)[] = [null, null, null, null, null, null];
 
-    // 대략적인 사각형 범위로 먼저 거른 뒤, SQL에서 실제 거리로 다시 거른다
-    const dLat = radius / 111320;
-    const dLng = radius / (111320 * Math.cos((lat * Math.PI) / 180));
+    if (dto.lat !== undefined && dto.lng !== undefined) {
+      const lat = Number(dto.lat);
+      const lng = Number(dto.lng);
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new BadRequestException('Invalid coordinates.');
+      }
+      const dLat = radius / 111320;
+      const dLng = radius / (111320 * Math.cos((lat * Math.PI) / 180));
+      geo = [lat - dLat, lat + dLat, lng - dLng, lng + dLng, lat, lng];
+    }
+
+    await this.closeExpired();
 
     const rows: {
       id: string;
       host_id: string;
       category: string;
+      starts_at: Date;
+      max_people: number;
+      description: string | null;
+      auto_accept: boolean;
       plate: string | null;
+      place_name: string;
       lat: number;
       lng: number;
+      member_count: string;
+      my_request_status: string | null;
     }[] = await this.spots.query(NEARBY_SQL, [
-      lat - dLat,
-      lat + dLat,
-      lng - dLng,
-      lng + dLng,
-      lat,
-      lng,
+      ...geo,
       radius,
       dto.category ?? null,
       userId,
@@ -97,7 +135,57 @@ export class SpotsService {
         category: r.category,
         plateNumber: r.plate,
         isMine: String(r.host_id) === String(userId),
+        placeName: r.place_name,
+        startsAt: r.starts_at,
+        memberCount: Number(r.member_count),
+        maxMembers: r.max_people,
+        description: r.description,
+        autoAccept: r.auto_accept,
+        myRequestStatus: r.my_request_status,
       })),
+    };
+  }
+
+  async findOne(userId: string, spotId: number) {
+    await this.closeExpired();
+
+    const rows: {
+      id: string;
+      category: string;
+      starts_at: Date;
+      max_people: number;
+      description: string | null;
+      auto_accept: boolean;
+      status: string;
+      host_id: string;
+      host_plate: string | null;
+      place_name: string;
+      lat: number;
+      lng: number;
+      member_count: string;
+      my_request_status: string | null;
+      room_id: string | null;
+    }[] = await this.spots.query(DETAIL_SQL, [spotId, userId]);
+
+    const r = rows[0];
+    if (!r) throw new NotFoundException('Spot not found.');
+
+    const isHost = String(r.host_id) === String(userId);
+    const canSeeRoom = isHost || r.my_request_status === 'ACCEPTED';
+
+    return {
+      spotId: Number(r.id),
+      host: { userId: Number(r.host_id), plateNumber: r.host_plate },
+      category: r.category,
+      place: { name: r.place_name, lat: r.lat, lng: r.lng },
+      startsAt: r.starts_at,
+      memberCount: Number(r.member_count),
+      maxMembers: r.max_people,
+      description: r.description,
+      autoAccept: r.auto_accept,
+      status: r.status,
+      myRequestStatus: r.my_request_status,
+      roomId: canSeeRoom && r.room_id ? Number(r.room_id) : null,
     };
   }
 

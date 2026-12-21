@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { ListMessagesDto } from './list-messages.dto';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -135,6 +136,58 @@ export class RoomsService {
           }
         : null,
       muted: room.muted,
+    };
+  }
+
+    async messages(userId: string, roomId: number, dto: ListMessagesDto) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    const limit = Math.min(Math.max(Number(dto.limit ?? 30), 1), 100);
+    const cursor = dto.cursor ?? null;
+
+    const rows: {
+      id: string;
+      sender_id: string | null;
+      type: string;
+      content: string | null;
+      image_url: string | null;
+      created_at: Date;
+    }[] = await this.dataSource.query(
+      `SELECT id, sender_id, type, content, image_url, created_at
+       FROM messages
+       WHERE room_id = $1::bigint AND ($2::bigint IS NULL OR id < $2::bigint)
+       ORDER BY id DESC
+       LIMIT $3::int`,
+      [roomId, cursor, limit + 1],
+    );
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+
+    // 첫 페이지를 불러오면 이 방을 읽음 처리한다
+    if (cursor === null && page.length > 0) {
+      await this.dataSource.query(
+        `UPDATE chat_members
+         SET last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), $3::bigint)
+         WHERE room_id = $1::bigint AND user_id = $2::bigint`,
+        [roomId, userId, page[0].id],
+      );
+    }
+
+    return {
+      messages: page.map((r) => ({
+        messageId: Number(r.id),
+        senderId: r.sender_id === null ? null : Number(r.sender_id),
+        type: r.type,
+        content: r.type === 'IMAGE' ? r.image_url : r.content,
+        sentAt: r.created_at,
+      })),
+      nextCursor: hasMore ? Number(page[page.length - 1].id) : null,
     };
   }
 }

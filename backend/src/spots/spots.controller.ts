@@ -8,11 +8,13 @@ import {
   Query,
   Req,
   UseGuards,
+  Patch,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ListSpotsDto } from './list-spots.dto';
 import { SpotsService } from './spots.service';
 import { CreateSpotDto } from './create-spot.dto';
+import { UpdateRequestDto } from './update-request.dto';
 
 @Controller('spots')
 export class SpotsController {
@@ -46,5 +48,25 @@ export class SpotsController {
     @Param('spotId', ParseIntPipe) spotId: number,
   ) {
     return this.spotsService.request(req.userId, spotId);
+  }
+
+  @Get(':spotId/requests')
+  @UseGuards(JwtAuthGuard)
+  requests(
+    @Req() req: { userId: string },
+    @Param('spotId', ParseIntPipe) spotId: number,
+  ) {
+    return this.spotsService.listRequests(req.userId, spotId);
+  }
+
+  @Patch(':spotId/requests/:requestId')
+  @UseGuards(JwtAuthGuard)
+  respond(
+    @Req() req: { userId: string },
+    @Param('spotId', ParseIntPipe) spotId: number,
+    @Param('requestId', ParseIntPipe) requestId: number,
+    @Body() dto: UpdateRequestDto,
+  ) {
+    return this.spotsService.respond(req.userId, spotId, requestId, dto.status);
   }
 }

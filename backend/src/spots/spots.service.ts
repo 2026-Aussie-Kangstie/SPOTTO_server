@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
@@ -356,6 +357,120 @@ export class SpotsService {
         status,
         roomId: roomId === null ? null : Number(roomId),
       };
+    });
+  }
+
+  async listRequests(userId: string, spotId: number) {
+    const spot = await this.spots.findOneBy({ id: String(spotId) });
+    if (!spot) throw new NotFoundException('Spot not found.');
+    if (String(spot.hostId) !== String(userId)) {
+      throw new ForbiddenException('Only the host can view requests.');
+    }
+
+    const rows: {
+      id: string;
+      status: string;
+      created_at: Date;
+      user_id: string;
+      plate: string | null;
+      nickname: string | null;
+    }[] = await this.spots.query(
+      `SELECT r.id, r.status, r.created_at, u.id AS user_id, u.plate, u.nickname
+       FROM spot_requests r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.spot_id = $1::bigint
+       ORDER BY r.created_at`,
+      [spotId],
+    );
+
+    return {
+      requests: rows.map((r) => ({
+        requestId: Number(r.id),
+        user: {
+          userId: Number(r.user_id),
+          plateNumber: r.plate,
+          nickname: r.nickname,
+        },
+        status: r.status,
+        requestedAt: r.created_at,
+      })),
+    };
+  }
+
+  async respond(
+    userId: string,
+    spotId: number,
+    requestId: number,
+    status: string,
+  ) {
+    await this.closeExpired();
+
+    return this.spots.manager.transaction(async (m) => {
+      // 같은 스팟에 대한 동시 처리를 막기 위해 스팟 행을 잠근다
+      const spots: { host_id: string; status: string; max_people: number }[] =
+        await m.query(
+          `SELECT host_id, status, max_people FROM spots
+           WHERE id = $1::bigint FOR UPDATE`,
+          [spotId],
+        );
+      const s = spots[0];
+      if (!s) throw new NotFoundException('Spot not found.');
+      if (String(s.host_id) !== String(userId)) {
+        throw new ForbiddenException('Only the host can respond to requests.');
+      }
+
+      const reqs: { id: string; user_id: string; status: string }[] =
+        await m.query(
+          `SELECT id, user_id, status FROM spot_requests
+           WHERE id = $1::bigint AND spot_id = $2::bigint`,
+          [requestId, spotId],
+        );
+      const r = reqs[0];
+      if (!r) throw new NotFoundException('Request not found.');
+      if (r.status !== 'PENDING') {
+        throw new ConflictException('Request has already been processed.');
+      }
+
+      if (status === 'REJECTED') {
+        await m.query(
+          `UPDATE spot_requests SET status = 'REJECTED' WHERE id = $1::bigint`,
+          [requestId],
+        );
+        return { requestId, status, roomId: null };
+      }
+
+      // ACCEPTED
+      if (s.status === 'CLOSED') {
+        throw new ConflictException('This spot is closed.');
+      }
+      const cnt: { n: number }[] = await m.query(
+        `SELECT count(*)::int AS n FROM spot_requests
+         WHERE spot_id = $1::bigint AND status = 'ACCEPTED'`,
+        [spotId],
+      );
+      const memberCount = 1 + cnt[0].n;
+      if (memberCount >= s.max_people) {
+        throw new ConflictException('This spot is full.');
+      }
+
+      await m.query(
+        `UPDATE spot_requests SET status = 'ACCEPTED' WHERE id = $1::bigint`,
+        [requestId],
+      );
+      const roomId = await this.ensureRoom(m, spotId, s.host_id);
+      await m.query(
+        `INSERT INTO chat_members (room_id, user_id) VALUES ($1::bigint, $2::bigint)
+         ON CONFLICT DO NOTHING`,
+        [roomId, r.user_id],
+      );
+      if (memberCount + 1 >= s.max_people) {
+        await m.query(
+          `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
+          [spotId],
+        );
+      }
+
+      return { requestId, status, roomId: Number(roomId) };
     });
   }
 }

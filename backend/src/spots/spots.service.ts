@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Place } from '../places/place.entity';
 import { User } from '../auth/user.entity';
 import { CreateSpotDto } from './create-spot.dto';
@@ -243,5 +243,119 @@ export class SpotsService {
       }
       throw e;
     }
+  }
+
+  // 스팟의 채팅방이 없으면 만들고(주최자 멤버 + 약속 포함) roomId를 돌려준다
+  // #16 수락 API에서도 이 함수를 그대로 쓴다
+  private async ensureRoom(
+    m: EntityManager,
+    spotId: number,
+    hostId: string,
+  ): Promise<string> {
+    const found: { id: string }[] = await m.query(
+      `SELECT id FROM chat_rooms WHERE spot_id = $1::bigint AND type = 'GROUP' LIMIT 1`,
+      [spotId],
+    );
+    if (found[0]) return found[0].id;
+
+    const created: { id: string }[] = await m.query(
+      `INSERT INTO chat_rooms (type, spot_id) VALUES ('GROUP', $1::bigint) RETURNING id`,
+      [spotId],
+    );
+    const roomId = created[0].id;
+
+    await m.query(
+      `INSERT INTO chat_members (room_id, user_id) VALUES ($1::bigint, $2::bigint)`,
+      [roomId, hostId],
+    );
+    await m.query(
+      `INSERT INTO meetups (room_id, spot_id, place_id, category, scheduled_at, created_by)
+       SELECT $1::bigint, id, place_id, category, starts_at, host_id
+       FROM spots WHERE id = $2::bigint`,
+      [roomId, spotId],
+    );
+    return roomId;
+  }
+
+  async request(userId: string, spotId: number) {
+    await this.closeExpired();
+
+    return this.spots.manager.transaction(async (m) => {
+      // 같은 스팟에 동시에 신청이 와도 순서대로 처리되게 행을 잠근다
+      const spots: {
+        host_id: string;
+        status: string;
+        max_people: number;
+        auto_accept: boolean;
+      }[] = await m.query(
+        `SELECT s.host_id, s.status, s.max_people, s.auto_accept
+         FROM spots s
+         WHERE s.id = $1::bigint
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+             WHERE (b.blocker_id = $2::bigint AND b.blocked_id = s.host_id)
+                OR (b.blocker_id = s.host_id AND b.blocked_id = $2::bigint)
+           )
+         FOR UPDATE OF s`,
+        [spotId, userId],
+      );
+      const s = spots[0];
+      if (!s) throw new NotFoundException('Spot not found.');
+
+      if (String(s.host_id) === String(userId)) {
+        throw new BadRequestException('You cannot request your own spot.');
+      }
+      if (s.status === 'FULL')
+        throw new ConflictException('This spot is full.');
+      if (s.status !== 'OPEN')
+        throw new ConflictException('This spot is closed.');
+
+      const dup: unknown[] = await m.query(
+        `SELECT 1 FROM spot_requests WHERE spot_id = $1::bigint AND user_id = $2::bigint`,
+        [spotId, userId],
+      );
+      if (dup.length > 0) {
+        throw new ConflictException('You have already requested this spot.');
+      }
+
+      const cnt: { n: number }[] = await m.query(
+        `SELECT count(*)::int AS n FROM spot_requests
+         WHERE spot_id = $1::bigint AND status = 'ACCEPTED'`,
+        [spotId],
+      );
+      const memberCount = 1 + cnt[0].n;
+      if (memberCount >= s.max_people) {
+        throw new ConflictException('This spot is full.');
+      }
+
+      const status = s.auto_accept ? 'ACCEPTED' : 'PENDING';
+      const ins: { id: string }[] = await m.query(
+        `INSERT INTO spot_requests (spot_id, user_id, status)
+         VALUES ($1::bigint, $2::bigint, $3) RETURNING id`,
+        [spotId, userId, status],
+      );
+
+      let roomId: string | null = null;
+      if (s.auto_accept) {
+        roomId = await this.ensureRoom(m, spotId, s.host_id);
+        await m.query(
+          `INSERT INTO chat_members (room_id, user_id) VALUES ($1::bigint, $2::bigint)
+           ON CONFLICT DO NOTHING`,
+          [roomId, userId],
+        );
+        if (memberCount + 1 >= s.max_people) {
+          await m.query(
+            `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
+            [spotId],
+          );
+        }
+      }
+
+      return {
+        requestId: Number(ins[0].id),
+        status,
+        roomId: roomId === null ? null : Number(roomId),
+      };
+    });
   }
 }

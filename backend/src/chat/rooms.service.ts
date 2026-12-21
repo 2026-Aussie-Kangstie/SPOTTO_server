@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 const ROOMS_SQL = `
@@ -28,6 +28,43 @@ WHERE m.user_id = $1::bigint AND m.left_at IS NULL
 ORDER BY COALESCE(lm.created_at, c.created_at) DESC
 `;
 
+const ROOM_SQL = `
+SELECT c.id,
+       CASE WHEN c.type = 'DIRECT'
+            THEN (SELECT u.nickname FROM chat_members m3
+                  JOIN users u ON u.id = m3.user_id
+                  WHERE m3.room_id = c.id AND m3.user_id <> $2::bigint LIMIT 1)
+            ELSE COALESCE(s.title, p.name)
+       END AS name,
+       m.muted
+FROM chat_members m
+JOIN chat_rooms c ON c.id = m.room_id
+LEFT JOIN spots s ON s.id = c.spot_id
+LEFT JOIN places p ON p.id = s.place_id
+WHERE c.id = $1::bigint AND m.user_id = $2::bigint AND m.left_at IS NULL
+`;
+
+const MEMBERS_SQL = `
+SELECT u.id, u.plate, u.nickname
+FROM chat_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.room_id = $1::bigint AND m.left_at IS NULL
+ORDER BY m.joined_at
+`;
+
+const APPOINTMENT_SQL = `
+SELECT mt.id, mt.scheduled_at, mt.category, s.ends_at,
+       p.name AS place_name, p.lat, p.lng,
+       ((mt.scheduled_at AT TIME ZONE 'Australia/Melbourne')::date
+        = (now() AT TIME ZONE 'Australia/Melbourne')::date) AS can_verify
+FROM meetups mt
+JOIN places p ON p.id = mt.place_id
+LEFT JOIN spots s ON s.id = mt.spot_id
+WHERE mt.room_id = $1::bigint
+ORDER BY mt.id DESC
+LIMIT 1
+`;
+
 @Injectable()
 export class RoomsService {
   constructor(private readonly dataSource: DataSource) {}
@@ -52,6 +89,52 @@ export class RoomsService {
         lastMessageAt: r.last_at,
         unreadCount: r.unread,
       })),
+    };
+  }
+
+  async detail(userId: string, roomId: number) {
+    const rooms: { id: string; name: string | null; muted: boolean }[] =
+      await this.dataSource.query(ROOM_SQL, [roomId, userId]);
+    const room = rooms[0];
+    if (!room) throw new NotFoundException('Room not found.');
+
+    const members: {
+      id: string;
+      plate: string | null;
+      nickname: string | null;
+    }[] = await this.dataSource.query(MEMBERS_SQL, [roomId]);
+
+    const apps: {
+      id: string;
+      scheduled_at: Date;
+      category: string;
+      ends_at: Date | null;
+      place_name: string;
+      lat: number;
+      lng: number;
+      can_verify: boolean;
+    }[] = await this.dataSource.query(APPOINTMENT_SQL, [roomId]);
+    const a = apps[0];
+
+    return {
+      roomId: Number(room.id),
+      name: room.name,
+      members: members.map((u) => ({
+        userId: Number(u.id),
+        plateNumber: u.plate,
+        nickname: u.nickname,
+      })),
+      appointment: a
+        ? {
+            appointmentId: Number(a.id),
+            startsAt: a.scheduled_at,
+            endsAt: a.ends_at,
+            place: { name: a.place_name, lat: a.lat, lng: a.lng },
+            category: a.category,
+            canVerify: a.can_verify,
+          }
+        : null,
+      muted: room.muted,
     };
   }
 }

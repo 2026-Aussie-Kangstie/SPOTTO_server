@@ -351,7 +351,7 @@ export class SpotsService {
         );
         if (memberCount + 1 >= s.max_people) {
           await m.query(
-            `UPDATE spots SET status = 'CLOSED' WHERE id = $1::bigint`,
+            `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
             [spotId],
           );
         }
@@ -470,7 +470,7 @@ export class SpotsService {
       );
       if (memberCount + 1 >= s.max_people) {
         await m.query(
-          `UPDATE spots SET status = 'CLOSED' WHERE id = $1::bigint`,
+          `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
           [spotId],
         );
       }

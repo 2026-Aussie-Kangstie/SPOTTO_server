@@ -478,4 +478,14 @@ export class SpotsService {
       return { requestId, status, roomId: Number(roomId) };
     });
   }
+
+  async close(userId: string, spotId: number) {
+    const spot = await this.spots.findOneBy({ id: String(spotId) });
+    if (!spot) throw new NotFoundException('Spot not found.');
+    if (String(spot.hostId) !== String(userId)) {
+      throw new ForbiddenException('Only the host can delete this spot.');
+    }
+    await this.spots.update({ id: String(spotId) }, { status: 'CLOSED' });
+    return {};
+  }
 }

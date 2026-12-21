@@ -351,7 +351,7 @@ export class SpotsService {
         );
         if (memberCount + 1 >= s.max_people) {
           await m.query(
-            `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
+            `UPDATE spots SET status = 'CLOSED' WHERE id = $1::bigint`,
             [spotId],
           );
         }
@@ -470,12 +470,22 @@ export class SpotsService {
       );
       if (memberCount + 1 >= s.max_people) {
         await m.query(
-          `UPDATE spots SET status = 'FULL' WHERE id = $1::bigint`,
+          `UPDATE spots SET status = 'CLOSED' WHERE id = $1::bigint`,
           [spotId],
         );
       }
 
       return { requestId, status, roomId: Number(roomId) };
     });
+  }
+
+  async close(userId: string, spotId: number) {
+    const spot = await this.spots.findOneBy({ id: String(spotId) });
+    if (!spot) throw new NotFoundException('Spot not found.');
+    if (String(spot.hostId) !== String(userId)) {
+      throw new ForbiddenException('Only the host can delete this spot.');
+    }
+    await this.spots.update({ id: String(spotId) }, { status: 'CLOSED' });
+    return {};
   }
 }

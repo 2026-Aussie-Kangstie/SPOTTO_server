@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -69,7 +70,10 @@ LIMIT 1
 
 @Injectable()
 export class RoomsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   async list(userId: string) {
     const rows: {
@@ -215,6 +219,28 @@ export class RoomsService {
         ],
       );
 
-    return { messageId: Number(rows[0].id), sentAt: rows[0].created_at };
+    const messageId = Number(rows[0].id);
+    const sentAt = rows[0].created_at;
+
+    // 방 멤버 전원에게 실시간으로 알린다
+    const members: { user_id: string }[] = await this.dataSource.query(
+      `SELECT user_id FROM chat_members
+       WHERE room_id = $1::bigint AND left_at IS NULL`,
+      [roomId],
+    );
+    this.realtime.sendToUsers(
+      members.map((m) => m.user_id),
+      'message:new',
+      {
+        roomId,
+        messageId,
+        senderId: Number(userId),
+        type: dto.type,
+        content: dto.content,
+        sentAt,
+      },
+    );
+
+    return { messageId, sentAt };
   }
 }

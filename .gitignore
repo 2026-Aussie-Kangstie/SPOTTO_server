@@ -3,4 +3,5 @@ node_modules/
 dist/
 __pycache__/
 *.pem
-uploads/
+/uploads/
+/backend/uploads/

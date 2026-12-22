@@ -133,6 +133,7 @@ CREATE TABLE meetups (
     place_id      bigint NOT NULL REFERENCES places(id),
     category      varchar(20) NOT NULL,
     scheduled_at  timestamptz NOT NULL,
+    ends_at       timestamptz,
     created_by    bigint NOT NULL REFERENCES users(id),
     created_at    timestamptz NOT NULL DEFAULT now()
 );

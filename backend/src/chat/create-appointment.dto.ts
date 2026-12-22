@@ -9,6 +9,9 @@ export class CreateAppointmentDto {
   @IsDateString()
   startsAt: string;
 
+  @IsDateString()
+  endsAt: string;
+
   @IsIn([...HOBBY_CODES])
   category: string;
 }

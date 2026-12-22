@@ -352,7 +352,7 @@ export class SpotsService {
         roomId = await this.ensureRoom(m, spotId, s.host_id);
         await m.query(
           `INSERT INTO chat_members (room_id, user_id) VALUES ($1::bigint, $2::bigint)
-           ON CONFLICT DO NOTHING`,
+           ON CONFLICT (room_id, user_id) DO UPDATE SET left_at = NULL`,
           [roomId, userId],
         );
         if (memberCount + 1 >= s.max_people) {
@@ -471,7 +471,7 @@ export class SpotsService {
       const roomId = await this.ensureRoom(m, spotId, s.host_id);
       await m.query(
         `INSERT INTO chat_members (room_id, user_id) VALUES ($1::bigint, $2::bigint)
-         ON CONFLICT DO NOTHING`,
+         ON CONFLICT (room_id, user_id) DO UPDATE SET left_at = NULL`,
         [roomId, r.user_id],
       );
       if (memberCount + 1 >= s.max_people) {
@@ -493,5 +493,45 @@ export class SpotsService {
     }
     await this.spots.update({ id: String(spotId) }, { status: 'CLOSED' });
     return {};
+  }
+
+  async cancelRequest(userId: string, spotId: number) {
+    return this.spots.manager.transaction(async (m) => {
+      const spots: { id: string }[] = await m.query(
+        `SELECT id FROM spots WHERE id = $1::bigint FOR UPDATE`,
+        [spotId],
+      );
+      if (spots.length === 0) throw new NotFoundException('Spot not found.');
+
+      const reqs: { id: string; status: string }[] = await m.query(
+        `SELECT id, status FROM spot_requests
+         WHERE spot_id = $1::bigint AND user_id = $2::bigint`,
+        [spotId, userId],
+      );
+      const r = reqs[0];
+      if (!r) throw new NotFoundException('Request not found.');
+      if (r.status === 'REJECTED') {
+        throw new ConflictException('Rejected requests cannot be canceled.');
+      }
+
+      await m.query(`DELETE FROM spot_requests WHERE id = $1::bigint`, [r.id]);
+
+      if (r.status === 'ACCEPTED') {
+        await m.query(
+          `UPDATE chat_members SET left_at = now()
+           WHERE user_id = $2::bigint AND left_at IS NULL
+             AND room_id IN (SELECT id FROM chat_rooms WHERE spot_id = $1::bigint)`,
+          [spotId, userId],
+        );
+        // 자리가 나면 지도에 다시 보이도록 OPEN으로 되돌린다
+        await m.query(
+          `UPDATE spots SET status = 'OPEN'
+           WHERE id = $1::bigint AND status = 'FULL' AND starts_at > now()`,
+          [spotId],
+        );
+      }
+
+      return {};
+    });
   }
 }

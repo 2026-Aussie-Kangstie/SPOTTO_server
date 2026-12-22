@@ -21,7 +21,7 @@ SELECT c.id, c.type,
        END AS name,
        (SELECT count(*) FROM chat_members m2
         WHERE m2.room_id = c.id AND m2.left_at IS NULL)::int AS member_count,
-       lm.content AS last_content, lm.type AS last_type, lm.created_at AS last_at,
+       lm.content AS last_content, lm.type AS last_type, lm.Ad_at AS last_at,
        (SELECT count(*) FROM messages x
         WHERE x.room_id = c.id
           AND x.id > COALESCE(m.last_read_message_id, 0)
@@ -63,7 +63,7 @@ ORDER BY m.joined_at
 `;
 
 const APPOINTMENT_SQL = `
-SELECT mt.id, mt.scheduled_at, mt.category, s.ends_at,
+SELECT mt.id, mt.scheduled_at, mt.category, COALESCE(mt.ends_at, s.ends_at) AS ends_at,
        p.name AS place_name, p.lat, p.lng,
        ((mt.scheduled_at AT TIME ZONE 'Australia/Melbourne')::date
         = (now() AT TIME ZONE 'Australia/Melbourne')::date) AS can_verify
@@ -365,6 +365,10 @@ export class RoomsService {
     if (startsAt.getTime() <= Date.now()) {
       throw new BadRequestException('Start time must be in the future.');
     }
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt.getTime() <= startsAt.getTime()) {
+      throw new BadRequestException('End time must be after start time.');
+    }
 
     const places: { name: string; lat: number; lng: number }[] =
       await this.dataSource.query(
@@ -374,10 +378,17 @@ export class RoomsService {
     if (places.length === 0) throw new NotFoundException('Place not found.');
 
     const created: { id: string }[] = await this.dataSource.query(
-      `INSERT INTO meetups (room_id, place_id, category, scheduled_at, created_by)
-       VALUES ($1::bigint, $2::bigint, $3, $4, $5::bigint)
+      `INSERT INTO meetups (room_id, place_id, category, scheduled_at, ends_at, created_by)
+       VALUES ($1::bigint, $2::bigint, $3, $4, $5, $6::bigint)
        RETURNING id`,
-      [roomId, dto.placeId, dto.category, startsAt.toISOString(), userId],
+      [
+        roomId,
+        dto.placeId,
+        dto.category,
+        startsAt.toISOString(),
+        endsAt.toISOString(),
+        userId,
+      ],
     );
     const appointmentId = Number(created[0].id);
 
@@ -393,7 +404,7 @@ export class RoomsService {
         roomId,
         appointmentId,
         startsAt: startsAt.toISOString(),
-        endsAt: null,
+        endsAt: endsAt.toISOString(),
         place: {
           name: places[0].name,
           lat: Number(places[0].lat),

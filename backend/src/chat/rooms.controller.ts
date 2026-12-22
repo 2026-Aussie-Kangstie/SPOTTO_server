@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -63,5 +64,14 @@ export class RoomsController {
     @Body() dto: UpdateSettingsDto,
   ) {
     return this.roomsService.updateSettings(req.userId, roomId, dto);
+  }
+
+  @Delete(':roomId/members/me')
+  @UseGuards(JwtAuthGuard)
+  leave(
+    @Req() req: { userId: string },
+    @Param('roomId', ParseIntPipe) roomId: number,
+  ) {
+    return this.roomsService.leave(req.userId, roomId);
   }
 }

@@ -261,4 +261,21 @@ export class RoomsService {
 
     return { muted: dto.muted };
   }
+
+  async leave(userId: string, roomId: number) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    await this.dataSource.query(
+      `UPDATE chat_members SET left_at = now()
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+
+    return {};
+  }
 }

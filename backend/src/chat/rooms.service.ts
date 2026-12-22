@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { UpdateSettingsDto } from './update-settings.dto';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -242,5 +243,22 @@ export class RoomsService {
     );
 
     return { messageId, sentAt };
+  }
+
+  async updateSettings(userId: string, roomId: number, dto: UpdateSettingsDto) {
+    const member: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM chat_members
+       WHERE room_id = $1::bigint AND user_id = $2::bigint AND left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (member.length === 0) throw new NotFoundException('Room not found.');
+
+    await this.dataSource.query(
+      `UPDATE chat_members SET muted = $3
+       WHERE room_id = $1::bigint AND user_id = $2::bigint`,
+      [roomId, userId, dto.muted],
+    );
+
+    return { muted: dto.muted };
   }
 }

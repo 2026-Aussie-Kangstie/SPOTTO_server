@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -13,6 +14,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RoomsService } from './rooms.service';
 import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
+import { UpdateSettingsDto } from './update-settings.dto';
 
 @Controller('rooms')
 export class RoomsController {
@@ -51,5 +53,15 @@ export class RoomsController {
     @Body() dto: SendMessageDto,
   ) {
     return this.roomsService.send(req.userId, roomId, dto);
+  }
+
+  @Patch(':roomId/settings')
+  @UseGuards(JwtAuthGuard)
+  settings(
+    @Req() req: { userId: string },
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() dto: UpdateSettingsDto,
+  ) {
+    return this.roomsService.updateSettings(req.userId, roomId, dto);
   }
 }

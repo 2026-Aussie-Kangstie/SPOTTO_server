@@ -16,6 +16,7 @@ import { RoomsService } from './rooms.service';
 import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
 import { UpdateSettingsDto } from './update-settings.dto';
+import { OpenDirectDto } from './open-direct.dto';
 
 @Controller('rooms')
 export class RoomsController {
@@ -73,5 +74,11 @@ export class RoomsController {
     @Param('roomId', ParseIntPipe) roomId: number,
   ) {
     return this.roomsService.leave(req.userId, roomId);
+  }
+
+  @Post('direct')
+  @UseGuards(JwtAuthGuard)
+  openDirect(@Req() req: { userId: string }, @Body() dto: OpenDirectDto) {
+    return this.roomsService.openDirect(req.userId, dto);
   }
 }

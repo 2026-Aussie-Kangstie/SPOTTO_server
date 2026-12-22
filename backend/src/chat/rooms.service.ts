@@ -9,6 +9,7 @@ import { SendMessageDto } from './send-message.dto';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UpdateSettingsDto } from './update-settings.dto';
 import { OpenDirectDto } from './open-direct.dto';
+import { CreateAppointmentDto } from './create-appointment.dto';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -340,5 +341,68 @@ export class RoomsService {
     });
 
     return { roomId: Number(roomId) };
+  }
+
+  async createAppointment(
+    userId: string,
+    roomId: number,
+    dto: CreateAppointmentDto,
+  ) {
+    const rooms: { type: string }[] = await this.dataSource.query(
+      `SELECT c.type FROM chat_rooms c
+       JOIN chat_members m ON m.room_id = c.id
+       WHERE c.id = $1::bigint AND m.user_id = $2::bigint AND m.left_at IS NULL`,
+      [roomId, userId],
+    );
+    if (rooms.length === 0) throw new NotFoundException('Room not found.');
+    if (rooms[0].type !== 'DIRECT') {
+      throw new BadRequestException(
+        'Appointments can only be set in direct chats.',
+      );
+    }
+
+    const startsAt = new Date(dto.startsAt);
+    if (startsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Start time must be in the future.');
+    }
+
+    const places: { name: string; lat: number; lng: number }[] =
+      await this.dataSource.query(
+        `SELECT name, lat, lng FROM places WHERE id = $1::bigint`,
+        [dto.placeId],
+      );
+    if (places.length === 0) throw new NotFoundException('Place not found.');
+
+    const created: { id: string }[] = await this.dataSource.query(
+      `INSERT INTO meetups (room_id, place_id, category, scheduled_at, created_by)
+       VALUES ($1::bigint, $2::bigint, $3, $4, $5::bigint)
+       RETURNING id`,
+      [roomId, dto.placeId, dto.category, startsAt.toISOString(), userId],
+    );
+    const appointmentId = Number(created[0].id);
+
+    const members: { user_id: string }[] = await this.dataSource.query(
+      `SELECT user_id FROM chat_members
+       WHERE room_id = $1::bigint AND left_at IS NULL`,
+      [roomId],
+    );
+    this.realtime.sendToUsers(
+      members.map((m) => m.user_id),
+      'appointment:created',
+      {
+        roomId,
+        appointmentId,
+        startsAt: startsAt.toISOString(),
+        endsAt: null,
+        place: {
+          name: places[0].name,
+          lat: Number(places[0].lat),
+          lng: Number(places[0].lng),
+        },
+        category: dto.category,
+      },
+    );
+
+    return { appointmentId };
   }
 }

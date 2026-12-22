@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -145,9 +146,11 @@ export class AuthService {
 
   async sendResetCode(email: string) {
     const user = await this.users.findOneBy({ email: email });
-    // 가입 안 된 이메일, 구글 가입 계정(비밀번호 없음)은 메일 없이 200만 준다
-    if (!user || user.password === null) {
-      return {};
+    if (!user) {
+      throw new NotFoundException('No account is registered with this email.');
+    }
+    if (user.password === null) {
+      throw new BadRequestException('This account uses Google sign-in.');
     }
 
     const code = String(randomInt(1000000)).padStart(6, '0');

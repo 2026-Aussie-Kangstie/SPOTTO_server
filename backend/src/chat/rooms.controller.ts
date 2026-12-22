@@ -17,6 +17,7 @@ import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
 import { UpdateSettingsDto } from './update-settings.dto';
 import { OpenDirectDto } from './open-direct.dto';
+import { CreateAppointmentDto } from './create-appointment.dto';
 
 @Controller('rooms')
 export class RoomsController {
@@ -80,5 +81,15 @@ export class RoomsController {
   @UseGuards(JwtAuthGuard)
   openDirect(@Req() req: { userId: string }, @Body() dto: OpenDirectDto) {
     return this.roomsService.openDirect(req.userId, dto);
+  }
+
+  @Post(':roomId/appointments')
+  @UseGuards(JwtAuthGuard)
+  createAppointment(
+    @Req() req: { userId: string },
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() dto: CreateAppointmentDto,
+  ) {
+    return this.roomsService.createAppointment(req.userId, roomId, dto);
   }
 }

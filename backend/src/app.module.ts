@@ -8,6 +8,7 @@ import { LocationsModule } from './locations/locations.module';
 import { PlacesModule } from './places/places.module';
 import { SpotsModule } from './spots/spots.module';
 import { ChatModule } from './chat/chat.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ChatModule } from './chat/chat.module';
     PlacesModule,
     SpotsModule,
     ChatModule,
+    UploadsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

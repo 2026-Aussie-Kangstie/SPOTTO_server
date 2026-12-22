@@ -2,17 +2,22 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { WsAdapter} from '@nestjs/platform-ws';
+import { WsAdapter } from '@nestjs/platform-ws';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { mkdirSync } from 'fs';
+import { UPLOAD_DIR } from './uploads/uploads.controller';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
+  mkdirSync(UPLOAD_DIR, { recursive: true });
+  app.useStaticAssets(UPLOAD_DIR, { prefix: '/api/files/' });
   app.useWebSocketAdapter(new WsAdapter(app));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
   app.enableCors({
     origin: ['http://localhost:8081'],
   });
-  
+
   const config = new DocumentBuilder()
     .setTitle('SPOTTO API')
     .setDescription('SPOTTO! server API')

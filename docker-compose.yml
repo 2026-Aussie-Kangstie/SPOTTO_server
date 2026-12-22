@@ -7,6 +7,8 @@ services:
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
     ports:
       - "127.0.0.1:3000:3000"
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -27,3 +29,5 @@ services:
 
 volumes:
   db_data:
+  uploads_data:
+

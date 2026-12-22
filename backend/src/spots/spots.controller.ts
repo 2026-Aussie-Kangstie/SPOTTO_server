@@ -71,6 +71,15 @@ export class SpotsController {
     return this.spotsService.respond(req.userId, spotId, requestId, dto.status);
   }
 
+  @Delete(':spotId/requests/me')
+  @UseGuards(JwtAuthGuard)
+  cancelRequest(
+    @Req() req: { userId: string },
+    @Param('spotId', ParseIntPipe) spotId: number,
+  ) {
+    return this.spotsService.cancelRequest(req.userId, spotId);
+  }
+
   @Delete(':spotId')
   @UseGuards(JwtAuthGuard)
   remove(

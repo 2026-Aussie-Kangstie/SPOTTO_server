@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ListMessagesDto } from './list-messages.dto';
 import { SendMessageDto } from './send-message.dto';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UpdateSettingsDto } from './update-settings.dto';
+import { OpenDirectDto } from './open-direct.dto';
 
 const ROOMS_SQL = `
 SELECT c.id, c.type,
@@ -277,5 +282,63 @@ export class RoomsService {
     );
 
     return {};
+  }
+
+  async openDirect(userId: string, dto: OpenDirectDto) {
+    const other = String(dto.userId);
+    if (other === userId) {
+      throw new BadRequestException('You cannot chat with yourself.');
+    }
+
+    const target: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM users WHERE id = $1::bigint`,
+      [other],
+    );
+    const blocked: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM blocks
+       WHERE (blocker_id = $1::bigint AND blocked_id = $2::bigint)
+          OR (blocker_id = $2::bigint AND blocked_id = $1::bigint)`,
+      [userId, other],
+    );
+    if (target.length === 0 || blocked.length > 0) {
+      throw new NotFoundException('User not found.');
+    }
+
+    const roomId = await this.dataSource.transaction(async (m) => {
+      const [a, b] = [Number(userId), Number(other)].sort((x, y) => x - y);
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext($1::text))`, [
+        `dm:${a}:${b}`,
+      ]);
+
+      const found: { id: string }[] = await m.query(
+        `SELECT c.id FROM chat_rooms c
+         JOIN chat_members ma ON ma.room_id = c.id AND ma.user_id = $1::bigint
+         JOIN chat_members mb ON mb.room_id = c.id AND mb.user_id = $2::bigint
+         WHERE c.type = 'DIRECT'
+         LIMIT 1`,
+        [userId, other],
+      );
+      if (found.length > 0) {
+        await m.query(
+          `UPDATE chat_members SET left_at = NULL
+           WHERE room_id = $1::bigint AND user_id = $2::bigint
+             AND left_at IS NOT NULL`,
+          [found[0].id, userId],
+        );
+        return found[0].id;
+      }
+
+      const created: { id: string }[] = await m.query(
+        `INSERT INTO chat_rooms (type) VALUES ('DIRECT') RETURNING id`,
+      );
+      await m.query(
+        `INSERT INTO chat_members (room_id, user_id)
+         VALUES ($1::bigint, $2::bigint), ($1::bigint, $3::bigint)`,
+        [created[0].id, userId, other],
+      );
+      return created[0].id;
+    });
+
+    return { roomId: Number(roomId) };
   }
 }

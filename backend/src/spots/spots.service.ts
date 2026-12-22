@@ -15,7 +15,7 @@ import { Spot } from './spot.entity';
 
 const NEARBY_SQL = `
 SELECT s.id, s.host_id, s.category, s.starts_at, s.ends_at, s.title, s.max_people, s.description, s.auto_accept,
-       u.plate, p.name AS place_name, p.lat, p.lng,
+       u.plate, u.nickname AS host_nickname, p.name AS place_name, p.lat, p.lng,
        1 + (SELECT count(*) FROM spot_requests r
             WHERE r.spot_id = s.id AND r.status = 'ACCEPTED') AS member_count,
        (SELECT r.status FROM spot_requests r
@@ -118,6 +118,7 @@ export class SpotsService {
       description: string | null;
       auto_accept: boolean;
       plate: string | null;
+      host_nickname: string | null;
       place_name: string;
       lat: number;
       lng: number;
@@ -138,6 +139,11 @@ export class SpotsService {
         category: r.category,
         plateNumber: r.plate,
         isMine: String(r.host_id) === String(userId),
+        host: {
+          userId: Number(r.host_id),
+          plateNumber: r.plate,
+          nickname: r.host_nickname,
+        },
         placeName: r.place_name,
         startsAt: r.starts_at,
         endsAt: r.ends_at,

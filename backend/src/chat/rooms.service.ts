@@ -21,7 +21,7 @@ SELECT c.id, c.type,
        END AS name,
        (SELECT count(*) FROM chat_members m2
         WHERE m2.room_id = c.id AND m2.left_at IS NULL)::int AS member_count,
-       lm.content AS last_content, lm.type AS last_type, lm.Ad_at AS last_at,
+        lm.content AS last_content, lm.type AS last_type, lm.created_at AS last_at,
        (SELECT count(*) FROM messages x
         WHERE x.room_id = c.id
           AND x.id > COALESCE(m.last_read_message_id, 0)

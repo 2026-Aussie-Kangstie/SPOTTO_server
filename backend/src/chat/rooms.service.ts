@@ -21,7 +21,7 @@ SELECT c.id, c.type,
        END AS name,
        (SELECT count(*) FROM chat_members m2
         WHERE m2.room_id = c.id AND m2.left_at IS NULL)::int AS member_count,
-       lm.content AS last_content, lm.type AS last_type, lm.Ad_at AS last_at,
+        lm.content AS last_content, lm.type AS last_type, lm.created_at AS last_at,
        (SELECT count(*) FROM messages x
         WHERE x.room_id = c.id
           AND x.id > COALESCE(m.last_read_message_id, 0)
@@ -39,7 +39,7 @@ ORDER BY COALESCE(lm.created_at, c.created_at) DESC
 `;
 
 const ROOM_SQL = `
-SELECT c.id,
+SELECT c.id, c.type,
        CASE WHEN c.type = 'DIRECT'
             THEN (SELECT u.nickname FROM chat_members m3
                   JOIN users u ON u.id = m3.user_id
@@ -85,6 +85,7 @@ export class RoomsService {
   async list(userId: string) {
     const rows: {
       id: string;
+      type: string;
       name: string | null;
       member_count: number;
       last_content: string | null;
@@ -96,6 +97,7 @@ export class RoomsService {
     return {
       rooms: rows.map((r) => ({
         roomId: Number(r.id),
+        type: r.type,
         name: r.name,
         memberCount: r.member_count,
         lastMessage: r.last_type === 'IMAGE' ? 'Photo' : r.last_content,
@@ -106,8 +108,12 @@ export class RoomsService {
   }
 
   async detail(userId: string, roomId: number) {
-    const rooms: { id: string; name: string | null; muted: boolean }[] =
-      await this.dataSource.query(ROOM_SQL, [roomId, userId]);
+    const rooms: {
+      id: string;
+      type: string;
+      name: string | null;
+      muted: boolean;
+    }[] = await this.dataSource.query(ROOM_SQL, [roomId, userId]);
     const room = rooms[0];
     if (!room) throw new NotFoundException('Room not found.');
 
@@ -131,6 +137,7 @@ export class RoomsService {
 
     return {
       roomId: Number(room.id),
+      type: room.type,
       name: room.name,
       members: members.map((u) => ({
         userId: Number(u.id),
